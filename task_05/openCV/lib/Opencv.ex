@@ -1,4 +1,6 @@
 defmodule Opencv do
+  import Evision.Constant
+
   def run(image_data \\ []) do
     case get_input() do
       {1, _} ->
@@ -87,6 +89,36 @@ defmodule Opencv do
           end
         end
 
+      {6, _} ->
+        if image_data == [] do
+          IO.puts("No image loaded. Please select option 1 to read an image.")
+          run(image_data)
+        else
+          case process_input() do
+            1 ->
+              # Colour each map individually, unwrap the one-element list with hd/1,
+              # and thread the accumulated list back into run/1.
+              color = color_method()
+              IO.inspect(color)
+
+              coloured =
+                Enum.map(image_data, fn item ->
+                  OpenCVImpl.colour_image(item |> hd(), color)
+                end)
+
+              run(coloured)
+
+            2 ->
+              color = color_method()
+              IO.inspect(color)
+              run(OpenCVImpl.colour_image(image_data, color))
+
+            _ ->
+              IO.puts("Invalid option. Please select 1 or 2.")
+              run(image_data)
+          end
+        end
+
       {0, _} ->
         IO.puts("Exiting the program.")
         System.halt(0)
@@ -159,6 +191,34 @@ defmodule Opencv do
 
     {width, height}
   end
-end
 
-1
+  def color_method() do
+    prompt = """
+    Choose the color conversion code:
+    1. BGR2GRAY
+    2. BGR2HSV
+    3. BGR2RGB
+    4. BGR2YCrCb
+    5. BGR2Lab
+    6. BGR2BGRA
+    7. BGR2RGBA
+    """
+
+    case IO.gets(prompt) |> String.trim() |> Integer.parse() do
+      {code, ""} when code in 1..7 ->
+        case code do
+          1 -> cv_COLOR_BGR2GRAY()
+          2 -> cv_COLOR_BGR2HSV()
+          3 -> cv_COLOR_BGR2RGB()
+          4 -> cv_COLOR_BGR2YCrCb()
+          5 -> cv_COLOR_BGR2Lab()
+          6 -> cv_COLOR_BGR2BGRA()
+          7 -> cv_COLOR_BGR2RGBA()
+        end
+
+      _ ->
+        IO.puts("Invalid color conversion code. Please enter a valid code.")
+        color_method()
+    end
+  end
+end

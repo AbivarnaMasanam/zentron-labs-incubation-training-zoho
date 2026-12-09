@@ -6,8 +6,17 @@ defmodule OpenCVImpl do
   # ------------------------------------------------------------------
 
   def read_image() do
-    path = IO.gets("Enter the image path: ") |> String.trim()
+    case read_line("Enter the image path: ") do
+      # End of input -> nothing to read; let caller keep current state.
+      :eof ->
+        {:error, :eof}
 
+      path ->
+        read_image_at(path)
+    end
+  end
+
+  defp read_image_at(path) do
     if CvFileHandling.isfolder?(path) do
       IO.puts("The provided path is a folder. Finding images!")
 
@@ -58,16 +67,36 @@ defmodule OpenCVImpl do
   # ------------------------------------------------------------------
 
   def show_images(images) do
-    images
-    |> as_list()
-    |> Enum.each(fn %{file_name: name, image_data: mat} ->
-      Evision.HighGui.imshow(name, mat)
-    end)
+    try do
+      images
+      |> as_list()
+      |> Enum.each(fn %{file_name: name, image_data: mat} ->
+        Evision.HighGui.imshow(name, mat)
+      end)
 
-    IO.puts("Press any key to close all image windows...")
-    Evision.HighGui.waitKey(0)
-    Evision.HighGui.destroyAllWindows()
+      IO.puts("Press any key to close all image windows...")
+      Evision.HighGui.waitKey(0)
+    after
+      # Always tear down native windows, even if imshow/waitKey had an issue,
+      # so no GUI window/thread is left holding the terminal before exit.
+      close_all_windows()
+    end
+
     IO.puts("All images closed!")
+  end
+
+  @doc false
+  # Safely destroy any open HighGui windows. Safe to call when none are open.
+  def close_all_windows do
+    try do
+      Evision.HighGui.destroyAllWindows()
+    rescue
+      _ -> :ok
+    catch
+      _, _ -> :ok
+    end
+
+    :ok
   end
 
   def write_images(images) do
@@ -79,6 +108,7 @@ defmodule OpenCVImpl do
       case Cv.imwrite(output_path, mat) do
         true -> IO.puts("Image written successfully to #{output_path}")
         false -> IO.puts("Failed to write image #{name}")
+        {:error, reason} -> IO.puts("Failed to write image #{name}: #{inspect(reason)}")
       end
     end)
   end
@@ -94,13 +124,19 @@ defmodule OpenCVImpl do
   def ask_flip_code() do
     prompt = "Enter flip code (0 for vertical, 1 for horizontal, -1 for both): "
 
-    case Integer.parse(IO.gets(prompt) |> String.trim()) do
-      {n, ""} when n in [0, 1, -1] ->
-        n
+    case read_line(prompt) do
+      :eof ->
+        System.halt(0)
 
-      _ ->
-        IO.puts("Invalid flip code. Please enter 0, 1 or -1.")
-        ask_flip_code()
+      line ->
+        case Integer.parse(line) do
+          {n, ""} when n in [0, 1, -1] ->
+            n
+
+          _ ->
+            IO.puts("Invalid flip code. Please enter 0, 1 or -1.")
+            ask_flip_code()
+        end
     end
   end
 
@@ -139,8 +175,33 @@ defmodule OpenCVImpl do
   end
 
   # ------------------------------------------------------------------
+  # Colour Image
+  # ------------------------------------------------------------------
+
+  def colour_image(images, color) do
+    images
+    |> as_list()
+    |> Enum.map(fn %{file_name: name, image_data: mat} ->
+      colored_mat = Cv.cvtColor(mat, color)
+      %{file_name: "colored_#{name}", image_data: colored_mat}
+    end)
+  end
+
+  # ------------------------------------------------------------------
   # Helpers
   # ------------------------------------------------------------------
+
+  # Reads a line safely: trims whitespace, returns :eof on end-of-input
+  # or read error instead of crashing on String.trim(:eof).
+  defp read_line(prompt) do
+    case IO.gets(prompt) do
+      :eof -> :eof
+      {:error, _} -> :eof
+      nil -> :eof
+      line when is_binary(line) -> String.trim(line)
+      line -> line |> to_string() |> String.trim()
+    end
+  end
 
   @doc false
   # Normalizes "single map" vs "list of maps" vs nil into a list of maps.
